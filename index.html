@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day todo</title>
+<meta name="claude:search" content="A daily todo list with recurring reminders, laid out like a Mac app: a sidebar with a small month calendar that can be shown or hidden with a toolbar button, a toolbar, a light and dark mode button, and a plain task list. You add tasks for a day, tick them off, have unfinished ones carried over to today automatically, and get a reminder of what is still open every two hours by default, with an adjustable interval and active hours. It can be installed as a desktop app with notifications and a menu bar item, and switched to a companion mode: a small floating window with a cute round pet under a speech bubble listing today's open tasks.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["notifications", "menu-bar", "overlay"]}</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="win">
+  <aside class="side" id="side">
+    <nav aria-label="Days">
+      <button class="item" id="goToday"><svg viewBox="0 0 18 18"><rect x="2.5" y="3.5" width="13" height="12" rx="2.5"/><path d="M2.5 7h13M6 2v3M12 2v3"/></svg><span>Today</span><b id="nToday"></b></button>
+      <button class="item" id="goTom"><svg viewBox="0 0 18 18"><path d="M2.5 13h13M5 13a4 4 0 0 1 8 0M9 3.5v2M3.5 7l1.3 1.2M14.5 7l-1.3 1.2M6 15.8h6"/></svg><span>Tomorrow</span><b id="nTom"></b></button>
+    </nav>
+    <div class="cal">
+      <div class="calhead"><strong id="month"></strong>
+        <button id="mprev" aria-label="Previous month"><svg viewBox="0 0 12 12"><path d="M7.5 2 3.5 6l4 4"/></svg></button>
+        <button id="mnext" aria-label="Next month"><svg viewBox="0 0 12 12"><path d="m4.5 2 4 4-4 4"/></svg></button></div>
+      <div class="grid" id="grid"></div>
+    </div>
+    <div class="foot">
+      <div id="perm" hidden><p id="permnote"></p><button class="btn pri" id="permbtn">Turn on notifications</button></div>
+      <div id="inst" hidden><p>Install the app to get Mac notifications and a menu bar count.</p><button class="btn pri" id="instbtn">Install as app</button></div>
+    </div>
+  </aside>
+
+  <div class="scrim" id="scrim"></div>
+  <main class="main">
+    <div class="bar">
+      <button class="btn" id="side-btn" aria-controls="side" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2.2"/><path d="M6 2.5v11M3.300 5.200h1M3.300 7.200h1"/></svg></button>
+      <div class="tt"><h1 id="title">Today</h1><div id="date"></div></div>
+      <div class="seg">
+        <button id="prev" aria-label="Previous day"><svg viewBox="0 0 12 12"><path d="M7.5 2 3.5 6l4 4"/></svg></button>
+        <button id="today">Today</button>
+        <button id="next" aria-label="Next day"><svg viewBox="0 0 12 12"><path d="m4.5 2 4 4-4 4"/></svg></button>
+      </div>
+      <button class="btn" id="mini-btn" hidden aria-label="Companion mode" title="Companion mode: a small floating window"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2.2"/><rect x="8.5" y="8" width="3.5" height="3" rx="1"/></svg></button>
+      <button class="btn" id="mode-btn"><svg viewBox="0 0 16 16" id="sun"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.500v1.200M8 13.300v1.200M1.500 8h1.200M13.300 8h1.200M3.400 3.400l.9.9M11.700 11.700l.9.9M12.600 3.400l-.9.9M4.300 11.700l-.9.9"/></svg><svg viewBox="0 0 16 16" id="moon"><path d="M13.500 9.700A5.800 5.800 0 0 1 6.300 2.500a5.800 5.800 0 1 0 7.200 7.200Z"/></svg></button>
+      <button class="btn bell" popovertarget="pop" aria-label="Reminder settings" title="Time until the next reminder"><svg viewBox="0 0 16 16"><path d="M3 11.5h10c-1-1-1.3-2-1.3-4.3a3.7 3.7 0 0 0-7.4 0C4.300 9.500 4 10.500 3 11.500ZM6.700 13.700a1.500 1.500 0 0 0 2.600 0"/></svg><span id="nextin"></span></button>
+    </div>
+    <div class="scroll">
+      <form class="add" id="add">
+        <input id="newt" placeholder="New task" aria-label="New task" autocomplete="off">
+        <label title="Optional: when you plan to do it">Planned for <input type="time" id="newat"></label>
+        <button class="btn pri">Add</button>
+      </form>
+      <ul id="list"></ul>
+      <div id="leftover"></div>
+    </div>
+    <div class="status"><span id="count"></span><span id="store">Saved on this device</span></div>
+  </main>
+</div>
+
+<div id="pop" popover aria-label="Reminder settings">
+  <h2>Reminders</h2>
+  <div id="nextat"></div>
+  <div class="group">
+    <label>Remind me<input type="checkbox" role="switch" class="sw" id="on"></label>
+    <label>Every<select id="every"></select></label>
+    <label id="custom">Minutes<input class="field" type="number" id="mins" min="5" max="720"></label>
+  </div>
+  <div class="group">
+    <label>From<input class="field" type="time" id="from"></label>
+    <label>Until<input class="field" type="time" id="to"></label>
+  </div>
+  <div class="two"><button class="btn" id="test">Remind me now</button><button class="btn" id="reset">Restart timer</button></div>
+  <p id="mode">Reminders show here while this page is open.</p>
+</div>
+
+<div id="mini" hidden>
+  <section class="bub hit" id="bub" aria-label="Today's tasks">
+    <header><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M8 5v3.2l2 1.3"/></svg><b id="mt">Today</b><span id="mleft"></span>
+      <button class="mb" id="mfull" aria-label="Open the full window" title="Open the full window"><svg viewBox="0 0 16 16"><path d="M9.500 2.500h4v4M13.500 2.500 9 7M6.500 13.500h-4v-4M2.500 13.500 7 9"/></svg></button>
+      <button class="mb" id="mclose" aria-label="Hide the list" title="Hide the list"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <ul id="mlist"></ul>
+    <form id="madd"><input id="mnew" placeholder="Add a task, like 17:30 Gym" autocomplete="off" aria-label="New task for today"></form>
+    <div id="mfoot"></div>
+  </section>
+  <button class="pal hit" id="pal" aria-label="Show or hide today's tasks" title="Show or hide today's tasks">
+    <svg id="pet" viewBox="0 0 120 110" aria-hidden="true">
+      <ellipse class="shadow" cx="60" cy="104" rx="30" ry="4.5"/>
+      <g class="bob">
+        <path class="stem" d="M60 34v5"/>
+        <path class="sprout" d="m52 26 7 7 12-14"/>
+        <ellipse class="body" cx="60" cy="69" rx="40" ry="33"/>
+        <ellipse class="cheek" cx="37" cy="77" rx="6.5" ry="3.8"/><ellipse class="cheek" cx="83" cy="77" rx="6.5" ry="3.8"/>
+        <g class="open"><circle cx="47" cy="66" r="5"/><circle cx="73" cy="66" r="5"/><circle class="glint" cx="48.800" cy="64.200" r="1.600"/><circle class="glint" cx="74.800" cy="64.200" r="1.600"/></g>
+        <g class="shut"><path d="M42 67q5-6 10 0M68 67q5-6 10 0"/></g>
+        <g class="zz"><path d="M42 66h10M68 66h10"/></g>
+        <path class="smile" d="M55 76q5 5 10 0"/>
+        <path class="grin" d="M52 75q8 10 16 0z"/>
+        <path class="worry" d="M55 79q5-4 10 0"/>
+        <path class="drop" d="M92 50q5 7 0 9.500q-5-2.500 0-9.500z"/>
+        <text class="z" x="94" y="40">z</text>
+      </g>
+    </svg>
+  </button>
+  <div class="grip hit" title="Drag to move"></div>
+</div>
+
+<div id="toast" role="alert"><div><b id="tt"></b><span id="tb"></span></div><button class="btn" id="tok">Close</button></div>
+
+<script src="app.js"></script>
+</body>
+</html>
