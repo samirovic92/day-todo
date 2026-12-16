@@ -3,7 +3,7 @@
 --mute:light-dark(#626267,#a3a3a9);--line:light-dark(#e2e2e5,#38383b);--field:light-dark(#ffffff,#333336);
 --fill:light-dark(rgba(0,0,0,.065),rgba(255,255,255,.1));--fill2:light-dark(rgba(0,0,0,.12),rgba(255,255,255,.17));
 --blue:light-dark(#0068da,#0a6fe0);--bluet:light-dark(#0068da,#4da3ff);--late:light-dark(#b04a00,#ffa63d);
---pop:light-dark(#f6f6f7,#2c2c2e);--group:light-dark(#ffffff,#39393c);--ring:light-dark(#b4b4ba,#707077);--h:28px}
+--pop:light-dark(#f6f6f7,#2c2c2e);--group:light-dark(#ffffff,#39393c);--ring:light-dark(#85858c,#8e8e96);--h:28px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 :root:root[data-mode=light]{color-scheme:light}:root:root[data-mode=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -12,7 +12,8 @@ body{margin:0;background:var(--win);color:var(--ink);font:13px/1.4 -apple-system
 button,input,select{font:inherit;color:inherit;margin:0}
 button{border:0;background:none;padding:0}
 svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-:focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 55%,transparent);outline-offset:1px}
+:focus-visible{outline:2px solid var(--bluet);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 [hidden]{display:none!important}
 
 .win{display:grid;grid-template-columns:232px minmax(0,1fr);height:100vh;height:100dvh}
@@ -29,7 +30,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:
 .item svg{width:17px;height:17px;color:var(--bluet);flex:none}
 .item span{flex:1}
 .item b{font-weight:400;color:var(--mute);font-variant-numeric:tabular-nums}
-.item[aria-current=true]{background:var(--fill2)}
+.item[aria-current=true]{background:var(--fill2)}.item[aria-current=true] b{color:var(--ink)}
 .cal{margin-top:18px;padding:0 2px}
 .calhead{display:flex;align-items:center;padding-inline-start:6px;margin-bottom:4px}
 .calhead strong{flex:1;font-weight:600}
@@ -38,9 +39,9 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:
 .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
 .grid i{font-style:normal;font-size:11px;color:var(--mute);padding:3px 0}
 .grid button{position:relative;height:29px;border-radius:7px;font-size:12px;font-variant-numeric:tabular-nums;padding-bottom:3px}
-.grid .out{color:var(--mute);opacity:.55}
+.grid .out{color:var(--mute)}
 .grid .now{color:var(--bluet);font-weight:700}
-.grid [aria-pressed=true]{background:var(--blue);color:#fff;opacity:1}
+.grid [aria-pressed=true]{background:var(--blue);color:#fff}
 .grid .has::after{content:"";position:absolute;left:50%;bottom:4px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--bluet)}
 .grid [aria-pressed=true].has::after{background:#fff}
 .foot{margin-top:auto;padding:16px 4px 0}
@@ -72,7 +73,7 @@ h1{font-size:15px;font-weight:600;line-height:1.2;margin:0}
 /* Tasks */
 .scroll{flex:1;overflow-y:auto;padding:14px 20px 24px}
 .add{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;background:var(--field);padding:4px 5px 4px 12px;margin-bottom:10px}
-.add:focus-within{outline:3px solid color-mix(in srgb,var(--blue) 45%,transparent)}
+.add:has(#newt:focus,#newat:focus){outline:2px solid var(--bluet);outline-offset:-1px}
 .add input{border:0;background:none;outline:0;height:30px}
 .add #newt{flex:1;font-size:14px}
 .add label{color:var(--mute);display:flex;align-items:center;gap:4px;white-space:nowrap}
@@ -99,6 +100,7 @@ h2{font-size:13px;font-weight:600;margin:26px 4px 4px}
 .empty strong{display:block;font-size:17px;font-weight:600;color:var(--ink);margin-bottom:4px}
 .status{flex:none;display:flex;justify-content:space-between;gap:12px;height:28px;align-items:center;padding:0 20px;border-top:1px solid var(--line);font-size:11.5px;color:var(--mute);white-space:nowrap}
 .status span:last-child{overflow:hidden;text-overflow:ellipsis}
+.status .warn{color:var(--late);font-weight:600}
 
 /* Reminder popover */
 #pop{position:fixed;inset:auto;top:50px;right:12px;width:min(320px,calc(100vw - 24px));max-height:calc(100dvh - 62px);overflow-y:auto;margin:0;border:1px solid var(--line);border-radius:12px;background:var(--pop);color:inherit;padding:14px;box-shadow:0 12px 36px rgba(0,0,0,.24)}
@@ -116,8 +118,10 @@ h2{font-size:13px;font-weight:600;margin:26px 4px 4px}
 
 /* Reminder banner */
 #toast{position:fixed;top:60px;right:12px;width:min(350px,calc(100vw - 24px));display:none;align-items:center;gap:12px;background:var(--pop);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:0 10px 32px rgba(0,0,0,.24);z-index:5}
+/* Undo sits low, clear of the Add button */
+#toast.low{top:auto;bottom:40px}
 #toast.on{display:flex;animation:in .25s ease-out}
-#toast div{flex:1;overflow-wrap:anywhere}#toast b{display:block;font-weight:600}
+#toast div{flex:1;overflow-wrap:anywhere}#tb{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}#toast b{display:block;font-weight:600}
 @keyframes in{from{transform:translateX(30px);opacity:0}}
 
 /* Installed on a Mac: the window's own traffic lights sit over the sidebar */
@@ -153,8 +157,8 @@ h2{font-size:13px;font-weight:600;margin:26px 4px 4px}
 #mlist .tx{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px;font-weight:500}
 #mlist .mempty{color:var(--mute);padding:6px 4px}
 #mlist .mempty:hover{background:none}
-#mnew{width:100%;height:30px;border:1px solid var(--line);border-radius:9px;background:var(--field);padding:0 10px;margin-top:6px;outline:0}
-#mnew:focus{border-color:var(--blue)}
+#mnew{width:100%;height:30px;border:1px solid var(--line);border-radius:9px;background:var(--field);padding:0 10px;margin-top:6px}
+#mnew:focus{outline:2px solid var(--bluet);outline-offset:-1px}
 #mfoot{border-top:1px solid var(--line);margin-top:8px;padding-top:7px;font-size:11.5px;color:var(--mute)}
 .pal{width:120px;height:110px;flex:none;margin-right:4px;cursor:pointer;border-radius:40px}
 #pet{width:120px;height:110px;overflow:visible}
@@ -184,6 +188,9 @@ h2{font-size:13px;font-weight:600;margin:26px 4px 4px}
 .win.drawer .side{display:flex;position:fixed;inset:0 auto 0 0;width:min(264px,85vw);z-index:7;box-shadow:0 0 32px rgba(0,0,0,.28)}
 .win.drawer .scrim{display:block;position:fixed;inset:0;z-index:6;background:rgba(0,0,0,.25)}
 .app .win.noside .bar,.app .bar{padding-inline-start:88px}}
-@media(max-width:460px){.add{flex-wrap:wrap}.add #newt{flex:1 0 100%}.add label{flex:1}}
-@media(pointer:coarse){:root{--h:44px}.bar{height:60px}#pop{top:58px}.t{min-height:48px}.t input[type=checkbox]{width:26px;height:26px}.x{width:44px;height:44px}.field,select,.add input,.add #newt,.edit{font-size:16px}.add input,.edit{height:44px}.group label{min-height:52px}}
+/* Phones: the day gets the first row, moving between days the second */
+@media(max-width:460px){.main .bar{height:auto;flex-wrap:wrap;padding:8px 12px}#side-btn{margin-inline-start:0}.bar .seg{order:1;flex:1 0 100%}.bar .seg #today{flex:1}.bar .seg button{min-width:52px}
+#toast{top:116px}.add{flex-wrap:wrap}.add #newt{flex:1 0 100%}.add label{flex:1}}
+@media(pointer:coarse){:root{--h:44px}.bar{height:60px}#pop{top:58px}.t{min-height:48px}.t input[type=checkbox]{width:26px;height:26px}.x{width:44px;height:44px}.field,select,.add input,.add #newt,.edit{font-size:16px}.add input,.edit{height:44px}.group label{min-height:52px}.item{height:44px}.calhead button{width:44px;height:44px}.grid button{height:40px}
+#side-btn,#mini-btn{width:44px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

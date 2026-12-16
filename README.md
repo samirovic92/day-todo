@@ -6,10 +6,10 @@ It is plain HTML, CSS and JavaScript, with no build step and no dependencies.
 
 ## Features
 
-- **Tasks by day:** add a task with an optional planned time, tick it off, click it to edit, delete it.
+- **Tasks by day:** add a task with an optional planned time, tick it off, click it to edit, delete it (with Undo).
 - **Carry-over:** unfinished tasks from earlier days move to today automatically, tagged with the day they were first planned for.
-- **Calendar sidebar:** Today and Tomorrow shortcuts with counts, and a month calendar with dots on days that have open tasks. The toolbar button shows or hides it (⌃⌘S in the app). On narrow windows it slides in as a drawer.
-- **Reminders:** every 2 hours by default, with an adjustable interval and active hours. Overdue tasks show their time in orange.
+- **Calendar sidebar:** Today and Tomorrow shortcuts with counts, and a month calendar with dots on days that have open tasks. The arrow keys move between days. The toolbar button shows or hides it (⌃⌘S in the app). On narrow windows it slides in as a drawer.
+- **Reminders:** every 2 hours by default, with an adjustable interval and active hours. Overdue tasks say so, with their time in orange.
 - **Light and dark mode:** follows your system, with a toggle in the toolbar.
 - **Desktop extras** (when installed as a Mac app, see below): macOS notifications, a menu bar item with the open-task count, a Dock badge, and Companion Mode.
 
@@ -34,7 +34,7 @@ python3 -m http.server 8080
 
 You can also double-click `index.html`, but some browsers limit storage for `file://` pages, so the local server is more reliable.
 
-Tasks are saved in your browser's `localStorage`, so they stay on that browser and computer only. In a plain browser, reminders appear as an in-page banner while the page is open. Notifications, the menu bar item and Companion Mode need the desktop install below.
+Tasks are saved in your browser's `localStorage`, so they stay on that browser and computer only. If saved tasks are ever damaged, the app keeps the readable ones and stores a copy of the damaged data under a `dt.damaged.` key. In a plain browser, reminders appear as an in-page banner while the page is open. Notifications, the menu bar item and Companion Mode need the desktop install below.
 
 ## Install it as a macOS app
 

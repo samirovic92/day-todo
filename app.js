@@ -7,13 +7,45 @@ const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ls = {
   get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v);}catch{ return d; } },
-  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch{} }
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch{ return false; } }
 };
+
+/* ---------- checks for data from outside: saved storage, imported files, sync ---------- */
+const isTime = s => typeof s==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const isDay = s => typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && ymd(parse(s))===s;
+// Returns a new task made only of known, valid fields, or null when it has no usable id, text or day
+function cleanTask(v){
+  if(!v || typeof v!=='object' || typeof v.id!=='string' || !v.id || typeof v.text!=='string' || !v.text.trim() || !isDay(v.day)) return null;
+  const it = {id:v.id.replace(/[^\w-]/g,'_').slice(0,100), text:v.text, at:isTime(v.at)?v.at:'', day:v.day, done:!!v.done, created:Number.isFinite(v.created)?v.created:Date.now()};
+  if('doneAt' in v) it.doneAt = Number.isFinite(v.doneAt)?v.doneAt:null;
+  if(isDay(v.carriedFrom)) it.carriedFrom = v.carriedFrom;
+  return it;
+}
+// Reads the saved tasks. Damaged ones that still have text move to today; whatever can't be read is kept as it was under dt.damaged.*
+function readTasks(){
+  let raw = null, list = null;
+  try{ raw = localStorage.getItem('dt.items'); list = JSON.parse(raw); }catch{}
+  if(raw==null) return {list:[],damaged:false};
+  let damaged = !Array.isArray(list);
+  const out = [];
+  for(const v of damaged?[]:list){
+    let it = cleanTask(v);
+    if(!it){ damaged = true; it = v && cleanTask({...v, id:typeof v.id==='string'&&v.id?v.id:uid(), day:isDay(v.day)?v.day:ymd(new Date())}); }
+    if(it) out.push(it);
+  }
+  if(damaged) try{ localStorage.setItem('dt.damaged.'+Date.now(), raw); }catch{}
+  return {list:out,damaged};
+}
+function cleanSettings(v){
+  const s = v && typeof v==='object' ? v : {}, soon = Date.now()+3*864e5;
+  return {on:s.on!==false, mins:Number.isFinite(s.mins)?Math.min(720,Math.max(5,Math.round(s.mins))):120,
+    from:isTime(s.from)?s.from:'08:00', to:isTime(s.to)?s.to:'21:00', nextAt:s.nextAt>0&&s.nextAt<soon?s.nextAt:0};
+}
 
 /* ---------- light / dark ---------- */
 const root = document.documentElement, sysDark = matchMedia('(prefers-color-scheme: dark)');
 const baseMode = () => root.dataset.theme || (sysDark.matches?'dark':'light');
-let mode = ls.get('dt.mode','');
+let mode = ls.get('dt.mode',''); if(mode!=='light' && mode!=='dark') mode = '';
 function paintMode(){
   if(mode) root.dataset.mode = mode; else delete root.dataset.mode;
   const dark = (mode||baseMode())==='dark', label = dark?'Switch to light mode':'Switch to dark mode';
@@ -36,16 +68,17 @@ function paintSide(){
   const win = $('.win'), shown = narrow.matches ? drawer : sideOpen;
   win.classList.toggle('noside', !sideOpen);
   win.classList.toggle('drawer', narrow.matches && drawer);
+  $('.main').inert = narrow.matches && drawer; // the list under the open drawer can't be reached by accident
   const label = shown ? 'Hide sidebar' : 'Show sidebar';
   $('#side-btn').setAttribute('aria-expanded', shown);
   $('#side-btn').setAttribute('aria-label', label); $('#side-btn').title = label;
 }
 function toggleSide(){
-  if(narrow.matches) drawer = !drawer;
+  if(narrow.matches){ drawer = !drawer; paintSide(); if(drawer) $('#goToday').focus(); return; }
   else { sideOpen = !sideOpen; ls.set('dt.side', sideOpen); }
   paintSide();
 }
-const closeDrawer = () => { if(drawer){ drawer = false; paintSide(); } };
+const closeDrawer = () => { if(drawer){ drawer = false; paintSide(); $('#side-btn').focus(); } };
 $('#side-btn').onclick = toggleSide;
 $('#scrim').onclick = closeDrawer;
 document.addEventListener('keydown', e => { if(e.key==='Escape' && drawer) closeDrawer(); });
@@ -53,23 +86,41 @@ narrow.addEventListener('change', () => { drawer = false; paintSide(); });
 paintSide();
 
 /* ---------- tasks ---------- */
-let items = new Map((ls.get('dt.items',[])).map(i=>[i.id,i]));
-let pending = new Set(ls.get('dt.pending',[]));
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const readPending = () => { const p = ls.get('dt.pending',[]); return new Set(Array.isArray(p)?p.filter(x=>typeof x==='string'):[]); };
+const saved = readTasks();
+let items = new Map(saved.list.map(i=>[i.id,i]));
+let pending = readPending();
 let db = null, col = '';
 let view = ymd(new Date());
 let editing = null;
 
-const mirror = () => { ls.set('dt.items',[...items.values()]); ls.set('dt.pending',[...pending]); };
+let unsaved = false;
+function mirror(){
+  const failed = !ls.set('dt.items',[...items.values()]);
+  ls.set('dt.pending',[...pending]);
+  if(failed && !unsaved && !db) showToast('Your changes are not being saved','Storage is full or turned off for this page. Keep it open, free up space or allow storage, then change a task to save again.');
+  unsaved = failed; paintStore();
+}
+function paintStore(){
+  const el = $('#store'); el.classList.toggle('warn', unsaved && !db);
+  el.textContent = db?'Saved to your Claude account':unsaved?'Not saved':'Saved on this device';
+}
+// Sends a task to the account. It stays pending, and wins over the server's copy, until its newest version has arrived
+const newest = new Map();
+function push(it){
+  pending.add(it.id); newest.set(it.id,it);
+  if(db) db.doc(col+'/'+it.id).set(it).then(()=>{ if(newest.get(it.id)===it){ pending.delete(it.id); mirror(); } }).catch(()=>{});
+}
 function save(it){
-  items.set(it.id,it); mirror(); render();
-  if(db) db.doc(col+'/'+it.id).set(it).catch(()=>{ pending.add(it.id); mirror(); });
-  else { pending.add(it.id); mirror(); }
+  items.set(it.id,it); push(it); mirror(); render();
 }
 function drop(id){
-  items.delete(id); pending.delete(id); mirror(); render();
+  const it = items.get(id);
+  items.delete(id); pending.delete(id); newest.delete(id); mirror(); render();
   if(db) db.doc(col+'/'+id).delete().catch(console.error);
+  if(it) showToast('Task deleted', it.text, ()=>{ save(it); ([...document.querySelectorAll('li.t')].find(l=>l.dataset.id===it.id)?.querySelector('.txt') || $('#title')).focus(); });
 }
-const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 // Unfinished tasks from earlier days move to today on their own; carriedFrom keeps the day they were first planned for
 function carryOver(){
   const today = ymd(new Date()), moved = [];
@@ -78,8 +129,7 @@ function carryOver(){
     items.set(n.id,n); moved.push(n);
   }
   if(!moved.length) return false;
-  moved.forEach(n=>pending.add(n.id)); mirror();
-  if(db) moved.forEach(n=>db.doc(col+'/'+n.id).set(n).then(()=>{ pending.delete(n.id); mirror(); }).catch(()=>{}));
+  moved.forEach(push); mirror();
   return true;
 }
 const short = d => parse(d).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
@@ -87,14 +137,16 @@ const short = d => parse(d).toLocaleDateString(undefined,{weekday:'short',day:'n
 function dayItems(d){ return [...items.values()].filter(i=>i.day===d).sort((a,b)=>(a.done-b.done)||((a.at||'99')<(b.at||'99')?-1:(a.at||'99')>(b.at||'99')?1:0)||a.created-b.created); }
 function openToday(){ return dayItems(ymd(new Date())).filter(i=>!i.done); }
 
+function isLate(i){ const now = new Date(); return !i.done && !!i.at && i.day===ymd(now) && i.at<pad(now.getHours())+':'+pad(now.getMinutes()); }
+const lateKey = () => [...items.values()].filter(isLate).map(i=>i.id).join();
+let lateShown = '';
 function rowHTML(i, old){
-  const now = new Date(), hm = pad(now.getHours())+':'+pad(now.getMinutes());
-  const late = !i.done && i.at && i.day===ymd(now) && i.at<hm;
+  const late = isLate(i);
   return `<li class="t${i.done?' done':''}${late?' late':''}" data-id="${esc(i.id)}">
     <input type="checkbox" ${i.done?'checked':''} aria-label="Done: ${esc(i.text)}"><div class="body">
     ${editing===i.id?`<input class="edit" value="${esc(i.text)}" aria-label="Edit task">`:`<button class="txt" title="Click to edit">${esc(i.text)}</button>`}
     ${i.carriedFrom&&!i.done?`<span class="from" title="Carried over from ${esc(short(i.carriedFrom))}">from ${esc(short(i.carriedFrom))}</span>`:''}
-    ${i.at?`<span class="at">${esc(i.at)}</span>`:''}
+    ${i.at?`<span class="at">${late?'Overdue ':''}${esc(i.at)}</span>`:''}
     ${old?`<button class="btn mv">Move to today</button>`:''}
     <button class="x" aria-label="Delete ${esc(i.text)}" title="Delete"><svg viewBox="0 0 16 16"><path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.6 8.500h5.800l.6-8.500"/></svg></button></div></li>`;
 }
@@ -104,22 +156,28 @@ const go = day => { view=day; month=day.slice(0,7); closeDrawer(); render(); };
 let month = view.slice(0,7);
 const first = (()=>{ try{ const l=new Intl.Locale(navigator.language); return (l.getWeekInfo?.()||l.weekInfo).firstDay%7; }catch{ return 1; } })();
 
-function renderCal(today){
+function renderCal(today, cursor){
   const f = parse(month+'-01'), start = ymd(new Date(f.getFullYear(),f.getMonth(),1-(f.getDay()-first+7)%7));
   const open = new Set([...items.values()].filter(i=>!i.done).map(i=>i.day));
   $('#month').textContent = f.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  // One Tab stop for the whole month; the arrow keys move between days
+  const stop = [cursor,view].find(d=>d && d>=start && d<=plus(start,41)) || month+'-01';
   let h=''; for(let k=0;k<7;k++) h+=`<i>${esc(parse(plus(start,k)).toLocaleDateString(undefined,{weekday:'narrow'}))}</i>`;
   for(let k=0;k<42;k++){ const d=plus(start,k);
-    h+=`<button data-d="${d}" class="${d.slice(0,7)!==month?'out ':''}${d===today?'now ':''}${open.has(d)?'has':''}" aria-pressed="${d===view}" aria-label="${esc(parse(d).toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'}))}${open.has(d)?', has open tasks':''}">${+d.slice(8)}</button>`; }
+    h+=`<button data-d="${d}" tabindex="${d===stop?0:-1}"${d===today?' aria-current="date"':''} class="${d.slice(0,7)!==month?'out ':''}${d===today?'now ':''}${open.has(d)?'has':''}" aria-pressed="${d===view}" aria-label="${esc(parse(d).toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'}))}${open.has(d)?', has open tasks':''}">${+d.slice(8)}</button>`; }
   $('#grid').innerHTML = h;
 }
 
 function render(){
-  const act = document.activeElement, fd = act?.dataset?.d, fi = act?.type==='checkbox' && act.closest('li.t')?.dataset.id;
+  // The list is rebuilt below, so remember which control had the focus, and any half-typed edit
+  const act = document.activeElement, fd = act?.dataset?.d, row = act?.closest('li.t'), draft = editing && document.querySelector('.edit');
+  const part = row && ['input[type=checkbox]','.x','.mv','.txt'].find(s=>act.matches(s)) || '.txt';
+  const at = row ? [...document.querySelectorAll('li.t')].indexOf(row) : -1;
+  lateShown = lateKey();
   const today = ymd(new Date()), tom = plus(today,1), d = parse(view);
   const rel = view===today?'Today':view===plus(today,-1)?'Yesterday':view===tom?'Tomorrow':d.toLocaleDateString(undefined,{weekday:'long'});
   $('#title').textContent = rel;
-  $('#date').textContent = d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  $('#date').textContent = d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',...(view.slice(0,4)===today.slice(0,4)?{}:{year:'numeric'})});
   const list = dayItems(view), done = list.filter(i=>i.done).length;
   $('#count').textContent = list.length?done+' of '+list.length+' done':'No tasks';
   $('#nToday').textContent = openToday().length||''; $('#nTom').textContent = dayItems(tom).filter(i=>!i.done).length||'';
@@ -127,11 +185,18 @@ function render(){
   const old = view===today?[...items.values()].filter(i=>!i.done&&i.day<today).sort((a,b)=>a.day<b.day?-1:1):[];
   $('#list').innerHTML = list.length?list.map(i=>rowHTML(i,false)).join(''):'<li class="empty"><strong>No tasks for this day</strong>Type one above and press Return.</li>';
   $('#leftover').innerHTML = old.length?`<h2>Unfinished from earlier</h2><ul>${old.map(i=>rowHTML(i,true)).join('')}</ul>`:'';
-  renderCal(today);
+  renderCal(today,fd);
   const ed = document.querySelector('.edit');
-  if(ed){ ed.focus(); ed.setSelectionRange(ed.value.length,ed.value.length); }
+  if(ed){
+    if(draft && draft.closest('li.t').dataset.id===editing) ed.value = draft.value;
+    ed.focus(); ed.setSelectionRange(ed.value.length,ed.value.length);
+  }
   else if(fd) document.querySelector(`#grid [data-d="${fd}"]`)?.focus();
-  else if(fi) [...document.querySelectorAll('li.t')].find(l=>l.dataset.id===fi)?.querySelector('input').focus();
+  else if(row){
+    // Same task if it is still listed, otherwise the one that took its place
+    const rows = [...document.querySelectorAll('li.t')], li = rows.find(l=>l.dataset.id===row.dataset.id) || rows[Math.min(at,rows.length-1)];
+    (li?.querySelector(part) || li?.querySelector('.txt') || $('#title')).focus();
+  }
   updateBadges(); renderMini();
 }
 
@@ -149,13 +214,20 @@ document.addEventListener('click',e=>{
   else if(e.target.classList.contains('mv')) save({...it,day:ymd(new Date())});
   else if(e.target.classList.contains('txt')){ editing=it.id; render(); }
 });
+let pressed = false;
+addEventListener('pointerdown',()=>{ pressed = true; },true);
+for(const t of ['pointerup','pointercancel']) addEventListener(t,()=>{ pressed = false; },true);
 function commitEdit(el){
   const li = el.closest('li.t'), it = li&&items.get(li.dataset.id); editing=null;
-  if(it && el.value.trim() && el.value.trim()!==it.text) save({...it,text:el.value.trim()}); else render();
+  const text = el.value.trim(); if(it && text && text!==it.text){ const n = {...it,text}; items.set(n.id,n); push(n); mirror(); }
+  // Rebuilding the list in the middle of a click would swallow that click, so wait for it to finish
+  if(!pressed) return render();
+  const later = () => { removeEventListener('pointerup',later); removeEventListener('pointercancel',later); setTimeout(render); };
+  addEventListener('pointerup',later); addEventListener('pointercancel',later);
 }
 document.addEventListener('keydown',e=>{
   if(!e.target.classList.contains('edit')) return;
-  if(e.key==='Enter') commitEdit(e.target);
+  if(e.key==='Enter'){ e.preventDefault(); commitEdit(e.target); } // or the same key press would reopen the task, which gets the focus
   if(e.key==='Escape'){ editing=null; render(); }
 });
 document.addEventListener('focusout',e=>{ if(e.target.classList.contains('edit') && editing) commitEdit(e.target); });
@@ -165,9 +237,16 @@ $('#goTom').onclick=()=>go(plus(ymd(new Date()),1));
 const turn = n => { const f=parse(month+'-01'); f.setMonth(f.getMonth()+n); month=ymd(f).slice(0,7); renderCal(ymd(new Date())); };
 $('#mprev').onclick=()=>turn(-1); $('#mnext').onclick=()=>turn(1);
 $('#grid').onclick=e=>{ const d=e.target.dataset.d; if(d) go(d); };
+$('#grid').onkeydown=e=>{
+  const n = {ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key], d = e.target.dataset.d;
+  if(!n || !d || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  const to = plus(d,n); if(!document.querySelector(`#grid [data-d="${to}"]`)) month = to.slice(0,7);
+  renderCal(ymd(new Date()),to); document.querySelector(`#grid [data-d="${to}"]`).focus();
+};
 
 /* ---------- reminders ---------- */
-const S = Object.assign({on:true,mins:120,from:'08:00',to:'21:00',nextAt:0}, ls.get('dt.rem',{}));
+const S = cleanSettings(ls.get('dt.rem',{}));
 const saveS = () => { ls.set('dt.rem',S); renderMini(); };
 const PRE = [[30,'30 minutes'],[60,'1 hour'],[90,'1.5 hours'],[120,'2 hours'],[180,'3 hours'],[240,'4 hours']];
 const toMin = s => { const [h,m]=s.split(':').map(Number); return h*60+m; };
@@ -202,14 +281,15 @@ $('#on').addEventListener('change',e=>{ S.on=e.target.checked; if(S.on) schedule
 $('#reset').onclick=()=>schedule();
 $('#test').onclick=()=>remind(true);
 
+const clock = ts => new Date(ts).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 function fmtLeft(ms){ const m=Math.ceil(ms/60000); const h=Math.floor(m/60); return h?h+'h '+pad(m%60)+'m':m+' min'; }
 function tick(){
-  if(!S.on){ $('#nextin').textContent='Off'; $('#nextat').textContent='Reminders are off'; return; }
+  if(!S.on){ $('#nextin').textContent='Off'; $('.bell').setAttribute('aria-label','Reminder settings, reminders are off'); $('#nextat').textContent='Reminders are off'; return; }
   if(!S.nextAt) { S.nextAt = nextValid(Date.now()+S.mins*60000); saveS(); }
   const left = S.nextAt-Date.now();
   if(left<=0){ remind(false); S.nextAt = nextValid(Date.now()+S.mins*60000); saveS(); return tick(); }
-  $('#nextin').textContent = fmtLeft(left);
-  $('#nextat').textContent = 'Next one at '+new Date(S.nextAt).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+  $('#nextin').textContent = fmtLeft(left); $('.bell').setAttribute('aria-label','Reminder settings, next in '+fmtLeft(left));
+  $('#nextat').textContent = 'Next one at '+clock(S.nextAt);
 }
 
 let desktop = null, canNotify = false, canTray = false;
@@ -229,9 +309,17 @@ function remind(manual){
   chime();
   if(desktop?.notification && canNotify) desktop.notification.show({body:(title+': '+body).slice(0,300)}).catch(console.error);
 }
-$('#tok').onclick=()=>$('#toast').classList.remove('on');
+$('#tok').onclick=()=>{ $('#toast').classList.remove('on'); $('#title').focus(); };
 
-function showToast(t,b){ $('#tt').textContent=t; $('#tb').textContent=b; $('#toast').classList.add('on'); }
+let undo = null, toastTimer = 0;
+function showToast(t,b,undoFn){
+  $('#tt').textContent=t; $('#tb').textContent=b; $('#toast').classList.add('on');
+  undo = undoFn||null; $('#toast').classList.toggle('low',!!undo); $('#tundo').hidden = !undo;
+  clearTimeout(toastTimer); if(undo) hideSoon();
+}
+// The Undo message goes away by itself, but not while the pointer or the keyboard is on it
+function hideSoon(){ toastTimer = setTimeout(()=>$('#toast').matches(':hover,:focus-within')?hideSoon():$('#toast').classList.remove('on'), 10000); }
+$('#tundo').onclick=()=>{ const f=undo; undo=null; $('#toast').classList.remove('on'); if(f) f(); };
 
 /* ---------- companion mode: a small floating window with a pet ---------- */
 const FULL = {width:900,height:620,minWidth:680,minHeight:440};
@@ -242,14 +330,14 @@ const optsFor = v => v==='mini'?MINI:plat==='darwin'?FULL_MAC:FULL;
 function paintBub(){ $('#bub').classList.toggle('off',!bubOpen); }
 function renderMini(){
   if(!mini) return;
-  const now=new Date(), today=ymd(now), hm=pad(now.getHours())+':'+pad(now.getMinutes());
+  const now=new Date(), today=ymd(now);
   const list=dayItems(today), open=list.filter(i=>!i.done), done=list.length-open.length;
-  const isLate = i => i.at && i.at<hm, late = open.some(isLate);
+  const late = open.some(isLate);
   $('#mleft').textContent = open.length?open.length+' left':'';
   $('#mlist').innerHTML = open.length
-    ? open.map(i=>`<li class="${isLate(i)?'late':''}" data-id="${esc(i.id)}"><input type="checkbox" aria-label="Done: ${esc(i.text)}" title="Mark as done"><span class="at">${esc(i.at||'')}</span><span class="tx" title="${esc(i.text)}">${esc(i.text)}</span></li>`).join('')
+    ? open.map(i=>`<li class="${isLate(i)?'late':''}" data-id="${esc(i.id)}"><input type="checkbox" aria-label="Done: ${esc(i.text)}" title="Mark as done"><span class="at">${isLate(i)?'<span class="sr">Overdue </span>':''}${esc(i.at||'')}</span><span class="tx" title="${isLate(i)?'Overdue: ':''}${esc(i.text)}">${esc(i.text)}</span></li>`).join('')
     : `<li class="mempty">${list.length?'All done for today. Nice work!':'Nothing planned for today yet.'}</li>`;
-  const rem = !S.on?'reminders off':'next reminder '+new Date(S.nextAt).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+  const rem = !S.on?'reminders off':'next reminder '+clock(S.nextAt);
   $('#mfoot').textContent = (list.length?done+' of '+list.length+' done':'No tasks')+' · '+rem;
   $('#pet').setAttribute('class', list.length&&!open.length?'done':late?'late':(!S.on||!inWindow(now))?'sleep':'');
 }
@@ -388,21 +476,31 @@ $('#instbtn').onclick=async()=>{
     if(!d||!u) return;
     const id = await u.id(); if(!id) return;
     db = d; col = 'data/users/'+id;
-    for(const pid of [...pending]){ const it=items.get(pid); if(it) db.doc(col+'/'+pid).set(it).then(()=>{pending.delete(pid);mirror();}).catch(()=>{}); else pending.delete(pid); }
+    for(const pid of [...pending]){ const it=items.get(pid); if(it) push(it); else pending.delete(pid); }
     db.collection(col).onSnapshot(snap=>{
       if(snap.metadata?.fromCache && !snap.docs.length) return;
       const next = new Map();
-      snap.docs.forEach(s=>{ const v=s.data(); if(v&&v.id) next.set(v.id,{...v}); });
+      snap.docs.forEach(s=>{ const v=cleanTask(s.data()); if(v) next.set(v.id,v); });
       for(const pid of pending){ const it=items.get(pid); if(it) next.set(pid,it); }
       items = next; mirror(); carryOver();
-      $('#store').textContent='Saved to your Claude account';
       if(!document.querySelector('.edit')) render();
     }, err=>console.error(err));
   }catch(e){ console.error(e); }
 })();
 
+// Another tab changed the tasks: take its version, so saving here doesn't undo it
+addEventListener('storage',e=>{
+  if(e.key!=='dt.items' || !e.newValue) return;
+  let list; try{ list = JSON.parse(e.newValue); }catch{ return; }
+  if(!Array.isArray(list)) return;
+  items = new Map(list.map(cleanTask).filter(Boolean).map(i=>[i.id,i])); pending = readPending();
+  if(!document.querySelector('.edit')) render();
+});
+window.dayTodo = {cleanTask, readTasks}; // the Mac app's import and export use the same checks
+
+if(saved.damaged){ mirror(); showToast('Some saved tasks were damaged','The tasks that could be read are here. Tasks with no valid day are under Today. A copy of the damaged data was kept.'); }
 carryOver(); paintSettings(); render(); tick();
-setInterval(()=>{ tick(); renderMini(); }, 15000);
+setInterval(()=>{ tick(); if(lateKey()!==lateShown) render(); else renderMini(); }, 15000);
 let lastDay = ymd(new Date());
 setInterval(()=>{ const t=ymd(new Date()); if(t!==lastDay){ const on=view===lastDay; lastDay=t; carryOver(); on?go(t):render(); } }, 60000);
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) tick(); });

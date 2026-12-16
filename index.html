@@ -19,7 +19,7 @@
       <div class="calhead"><strong id="month"></strong>
         <button id="mprev" aria-label="Previous month"><svg viewBox="0 0 12 12"><path d="M7.5 2 3.5 6l4 4"/></svg></button>
         <button id="mnext" aria-label="Next month"><svg viewBox="0 0 12 12"><path d="m4.5 2 4 4-4 4"/></svg></button></div>
-      <div class="grid" id="grid"></div>
+      <div class="grid" id="grid" role="group" aria-labelledby="month"></div>
     </div>
     <div class="foot">
       <div id="perm" hidden><p id="permnote"></p><button class="btn pri" id="permbtn">Turn on notifications</button></div>
@@ -31,7 +31,7 @@
   <main class="main">
     <div class="bar">
       <button class="btn" id="side-btn" aria-controls="side" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2.2"/><path d="M6 2.5v11M3.300 5.200h1M3.300 7.200h1"/></svg></button>
-      <div class="tt"><h1 id="title">Today</h1><div id="date"></div></div>
+      <div class="tt"><h1 id="title" tabindex="-1">Today</h1><div id="date"></div></div>
       <div class="seg">
         <button id="prev" aria-label="Previous day"><svg viewBox="0 0 12 12"><path d="M7.5 2 3.5 6l4 4"/></svg></button>
         <button id="today">Today</button>
@@ -54,7 +54,7 @@
   </main>
 </div>
 
-<div id="pop" popover aria-label="Reminder settings">
+<div id="pop" popover role="dialog" aria-label="Reminder settings">
   <h2>Reminders</h2>
   <div id="nextat"></div>
   <div class="group">
@@ -101,7 +101,7 @@
   <div class="grip hit" title="Drag to move"></div>
 </div>
 
-<div id="toast" role="alert"><div><b id="tt"></b><span id="tb"></span></div><button class="btn" id="tok">Close</button></div>
+<div id="toast" role="alert"><div><b id="tt"></b><span id="tb"></span></div><button class="btn" id="tundo" hidden>Undo</button><button class="btn" id="tok">Close</button></div>
 
 <script src="app.js"></script>
 </body>
